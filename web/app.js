@@ -1,4 +1,5 @@
 const recentScans = 3;
+const archivePageSize = 50;
 
 const $ = (id) => document.getElementById(id);
 const statusEl = $("status");
@@ -137,26 +138,48 @@ function fillScanList(ul, scans, emptyText) {
 }
 
 async function loadHistory() {
-  const scans = await api("GET", "/api/scans");
+  const scans = await api("GET", `/api/scans?limit=${recentScans}`);
   fillScanList($("history"), scans.slice(0, recentScans), "No scans yet — run one above.");
 }
 
+let archiveSkip = 0;
+
+async function fetchScanPage(skip, limit) {
+  const res = await fetch(`/api/scans/archive?limit=${limit}&skip=${skip}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return { scans: data, total: Number(res.headers.get("X-Total-Count") || data.length) };
+}
+
 async function showArchive() {
+  archiveSkip = 0;
   $("history-section").hidden = true;
   $("archive-section").hidden = false;
+  await loadArchivePage();
+}
+
+async function loadArchivePage() {
   const ul = $("archive");
   ul.replaceChildren();
   const waiting = document.createElement("li");
   waiting.className = "empty";
-  waiting.textContent = "Loading archived scans…";
+  waiting.textContent = "Loading scans…";
   ul.append(waiting);
+  $("archive-prev").disabled = true;
+  $("archive-next").disabled = true;
   try {
-    const scans = await api("GET", "/api/scans/archive");
-    $("archive-title").textContent = `All scans (${scans.length})`;
+    const { scans, total } = await fetchScanPage(archiveSkip, archivePageSize);
+    const from = total === 0 ? 0 : archiveSkip + 1;
+    const to = archiveSkip + scans.length;
+    $("archive-title").textContent = `All scans (${total})`;
+    $("archive-range").textContent = total === 0 ? "0 scans" : `${from}–${to} of ${total}`;
+    $("archive-prev").disabled = archiveSkip === 0;
+    $("archive-next").disabled = to >= total;
     fillScanList(ul, scans, "No scans have been stored yet.");
   } catch (e) {
     setStatus(e.message, true);
-    fillScanList(ul, [], "Could not load the archive.");
+    $("archive-range").textContent = "";
+    fillScanList(ul, [], "Could not load the scans.");
   }
 }
 
@@ -240,5 +263,13 @@ $("run-btn").onclick = runScan;
 $("diff-btn").onclick = showLatestDiff;
 $("archive-btn").onclick = showArchive;
 $("archive-back").onclick = showRecent;
+$("archive-prev").onclick = () => {
+  archiveSkip = Math.max(0, archiveSkip - archivePageSize);
+  loadArchivePage();
+};
+$("archive-next").onclick = () => {
+  archiveSkip += archivePageSize;
+  loadArchivePage();
+};
 loadPlaces().catch((e) => setStatus(e.message, true));
 loadHistory().catch((e) => setStatus(e.message, true));

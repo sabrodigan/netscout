@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -73,24 +76,62 @@ func createScanHandler(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusCreated, scan)
 }
 
-// listScansHandler returns every scan summary, newest first. The main screen
-// shows only the newest few; nothing is dropped from this list.
-func listScansHandler(w http.ResponseWriter, r *http.Request) {
-	scans, err := listScanSummaries(0, 0)
-	if err != nil {
-		httpError(w, http.StatusInternalServerError, "failed to list scans")
-		return
+// defaultListLimit is the page size when a caller omits limit. Other apps
+// already read this route and only use the first few summaries.
+const defaultListLimit int64 = 10
+
+// maxListLimit caps one page. The full history is walked with skip.
+const maxListLimit int64 = 200
+
+// listWindow reads limit and skip. limit defaults to defaultListLimit and
+// must be at least 1. skip defaults to 0.
+func listWindow(values url.Values) (skip, limit int64, err error) {
+	limit = defaultListLimit
+	if raw := values.Get("limit"); raw != "" {
+		n, convErr := strconv.ParseInt(raw, 10, 64)
+		if convErr != nil || n < 1 || n > maxListLimit {
+			return 0, 0, fmt.Errorf("invalid limit")
+		}
+		limit = n
 	}
-	jsonResponse(w, http.StatusOK, scans)
+	if raw := values.Get("skip"); raw != "" {
+		n, convErr := strconv.ParseInt(raw, 10, 64)
+		if convErr != nil || n < 0 {
+			return 0, 0, fmt.Errorf("invalid skip")
+		}
+		skip = n
+	}
+	return skip, limit, nil
 }
 
-// listArchivedScansHandler returns every stored scan summary, newest first.
+// listScansHandler returns one page of scan summaries, newest first.
+// X-Total-Count is the number of scans stored, not the page size.
+func listScansHandler(w http.ResponseWriter, r *http.Request) {
+	writeScanPage(w, r, "failed to list scans")
+}
+
+// listArchivedScansHandler returns the same paged history as listScansHandler.
 func listArchivedScansHandler(w http.ResponseWriter, r *http.Request) {
-	scans, err := listScanSummaries(0, 0)
+	writeScanPage(w, r, "failed to list archived scans")
+}
+
+func writeScanPage(w http.ResponseWriter, r *http.Request, failMsg string) {
+	skip, limit, err := listWindow(r.URL.Query())
 	if err != nil {
-		httpError(w, http.StatusInternalServerError, "failed to list archived scans")
+		httpError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	total, err := scanCol.CountDocuments(context.Background(), bson.M{})
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, failMsg)
+		return
+	}
+	scans, err := listScanSummaries(skip, limit)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, failMsg)
+		return
+	}
+	w.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
 	jsonResponse(w, http.StatusOK, scans)
 }
 
