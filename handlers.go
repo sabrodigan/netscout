@@ -28,10 +28,6 @@ func httpError(w http.ResponseWriter, status int, msg string) {
 	jsonResponse(w, status, map[string]string{"error": msg})
 }
 
-// visibleScans is how many scans the main screen lists. Older scans stay in
-// the same collection and are returned by the archive list.
-const visibleScans int64 = 10
-
 // createScanHandler runs a new scan and stores it. Optional JSON body:
 // {"cidr": "192.168.1.0/24", "ports": [22,80,443]}. Missing fields fall back
 // to DEFAULT_CIDR (or the local /24 if unset) and the default port set.
@@ -77,9 +73,10 @@ func createScanHandler(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusCreated, scan)
 }
 
-// listScansHandler returns the newest visibleScans summaries for the main screen.
+// listScansHandler returns every scan summary, newest first. The main screen
+// shows only the newest few; nothing is dropped from this list.
 func listScansHandler(w http.ResponseWriter, r *http.Request) {
-	scans, err := listScanSummaries(0, visibleScans)
+	scans, err := listScanSummaries(0, 0)
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, "failed to list scans")
 		return
@@ -87,10 +84,9 @@ func listScansHandler(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, scans)
 }
 
-// listArchivedScansHandler returns summaries older than the main-screen window,
-// newest first, so an earlier scan can be opened without listing it there.
+// listArchivedScansHandler returns every stored scan summary, newest first.
 func listArchivedScansHandler(w http.ResponseWriter, r *http.Request) {
-	scans, err := listScanSummaries(visibleScans, 0)
+	scans, err := listScanSummaries(0, 0)
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, "failed to list archived scans")
 		return

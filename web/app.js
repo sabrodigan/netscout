@@ -1,3 +1,5 @@
+const recentScans = 3;
+
 const $ = (id) => document.getElementById(id);
 const statusEl = $("status");
 
@@ -136,7 +138,7 @@ function fillScanList(ul, scans, emptyText) {
 
 async function loadHistory() {
   const scans = await api("GET", "/api/scans");
-  fillScanList($("history"), scans, "No scans yet — run one above.");
+  fillScanList($("history"), scans.slice(0, recentScans), "No scans yet — run one above.");
 }
 
 async function showArchive() {
@@ -150,7 +152,8 @@ async function showArchive() {
   ul.append(waiting);
   try {
     const scans = await api("GET", "/api/scans/archive");
-    fillScanList(ul, scans, "Nothing is archived yet. Scans older than the latest 10 are kept here.");
+    $("archive-title").textContent = `All scans (${scans.length})`;
+    fillScanList(ul, scans, "No scans have been stored yet.");
   } catch (e) {
     setStatus(e.message, true);
     fillScanList(ul, [], "Could not load the archive.");
