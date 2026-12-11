@@ -222,10 +222,20 @@ async function showLatestDiff() {
     const diff = await api("GET", "/api/scans/latest-diff");
     renderDiff(diff);
     setStatus("");
+    scrollReportStartToMiddle($("diff-section"));
   } catch (e) {
     setStatus(e.message, true);
     $("diff-section").hidden = true;
   }
+}
+
+// Put the start of the comparison halfway down the screen, so the page
+// above it and the rest of the report are both still in reach.
+function scrollReportStartToMiddle(section) {
+  const top = section.getBoundingClientRect().top + window.scrollY;
+  const y = Math.max(0, top - window.innerHeight / 2);
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  window.scrollTo({ top: y, behavior: reduce ? "auto" : "smooth" });
 }
 
 function renderDiff(diff) {
